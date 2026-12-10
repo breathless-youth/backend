@@ -19,8 +19,8 @@ import project.study.room.entity.CloseReason;
  * <p>advisory lock 키 공간: 유저 락은 userId 그대로, 초대코드 락은 2^40 + hashtext(code). 두 종류가 같은
  * 키에서 충돌하지 않게 분리한다. 락 순서는 스펙 §2 — 유저 → 방 행 → 참가자 행 → 코드(닫을 때만, 항상 마지막).
  *
- * <p>방은 초대코드 방(invite_code만)과 그룹 공부방(group_id만, BY-1124) 두 종류다. 코드로 찾는 문장은 코드가 NULL인 그룹 공부방을
- * 만나지 않고(= NULL은 어떤 코드와도 같지 않다), 그룹 공부방은 그룹마다 열린 방이 하나다(rooms_open_group_uidx).
+ * <p>방은 초대코드 방(invite_code만)과 그룹 공부방(group_id만) 두 종류다. 새 방은 그룹 공부방으로만 열리고, 초대코드 방은 이미
+ * 있던 행만 남는다. 그룹 공부방은 그룹마다 열린 방이 하나다(rooms_open_group_uidx).
  */
 @Repository
 @RequiredArgsConstructor
@@ -79,41 +79,13 @@ public class RoomRepository {
                 .listOfRows();
     }
 
-    /** 같은 코드의 발급과 닫힘을 직렬화한다 — 묘비 기간 재발급 금지의 실제 보장 주체. */
+    /** 같은 코드의 초대코드 방 닫힘을 직렬화한다. */
     public void lockInviteCode(String inviteCode) {
         jdbc.sql("SELECT pg_advisory_xact_lock(:offset + hashtext(:code))")
                 .param("offset", CODE_LOCK_OFFSET)
                 .param("code", inviteCode)
                 .query()
                 .listOfRows();
-    }
-
-    /**
-     * 코드가 비어 있을 때만 방을 만든다. 열린 방 충돌은 부분 유니크 인덱스의 ON CONFLICT가, 묘비(닫힌 지
-     * 10분 안) 충돌은 NOT EXISTS가 거른다. 코드 락을 먼저 잡아 같은 순간의 닫힘과 직렬화한다.
-     */
-    public Optional<Long> insertIfCodeFree(String inviteCode, Long createdBy, Instant now, Instant tombstoneCutoff) {
-        lockInviteCode(inviteCode);
-        return jdbc.sql("""
-                        INSERT INTO rooms (invite_code, created_by, created_at)
-                        SELECT :code, :createdBy, :now
-                        WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE invite_code = :code AND closed_at > :cutoff)
-                        ON CONFLICT (invite_code) WHERE closed_at IS NULL DO NOTHING
-                        RETURNING id""")
-                .param("code", inviteCode)
-                .param("createdBy", createdBy)
-                .param("now", ts(now))
-                .param("cutoff", ts(tombstoneCutoff))
-                .query(Long.class)
-                .optional();
-    }
-
-    public Optional<RoomRow> findLatestByCode(String inviteCode) {
-        return jdbc.sql("SELECT " + COLUMNS
-                        + " FROM rooms WHERE invite_code = :code ORDER BY created_at DESC, id DESC LIMIT 1")
-                .param("code", inviteCode)
-                .query(ROW)
-                .optional();
     }
 
     /**

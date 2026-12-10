@@ -9,7 +9,7 @@ import project.study.room.service.RoomService.LeaveResult;
 import project.study.room.websocket.RoomMessageType;
 
 /**
- * 사용자가 지금 있는 방에서 내보낸다. 병합·탈퇴 직전에 쓴다. 방이 아직 열려 있으면 {@code RoomController.leave}와 같은 MEMBER_LEFT를 보낸다.
+ * 사용자가 지금 있는 방에서 내보낸다. 병합·탈퇴 직전에 쓴다. 방이 아직 열려 있으면 남은 사람들에게 MEMBER_LEFT를 보낸다.
  * 자체 트랜잭션이 없으므로 트랜잭션 밖에서 불러야 한다(나가기는 {@link RoomService#leave}의 트랜잭션).
  */
 @Component

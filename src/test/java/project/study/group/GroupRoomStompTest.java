@@ -35,6 +35,7 @@ import project.study.room.service.RoomService;
 import project.study.room.websocket.RoomStompHandler;
 import project.study.room.websocket.SessionRegistry;
 import project.study.room.websocket.StompEventListener;
+import project.study.user.account.UserDataFixture;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -47,6 +48,9 @@ import tools.jackson.databind.JsonNode;
 class GroupRoomStompTest {
 
     private static final List<String> GROUP_KEYS = List.of("micOn", "onBreak", "owner");
+
+    @Autowired
+    private UserDataFixture userData;
 
     @Autowired
     private JdbcClient jdbc;
@@ -145,10 +149,9 @@ class GroupRoomStompTest {
 
     @Test
     void 초대코드_방_멤버_객체에는_세_키가_아예_없다() {
-        String code = roomService.create(owner).inviteCode();
-        long roomId =
-                roomService.join(owner, code, "그룹장", null, null).response().roomId();
-        roomService.join(member, code, "멤버", null, null);
+        long roomId = userData.seedRoom(owner);
+        userData.seedParticipation(roomId, owner, true);
+        userData.seedParticipation(roomId, member, true);
         sessions.subscribe(owner, roomId);
         String memberSession = sessions.subscribe(member, roomId);
         handler.handleSnapshotRequest(roomId, principal(member), accessor(memberSession));
@@ -201,9 +204,8 @@ class GroupRoomStompTest {
 
     @Test
     void 초대코드_방_state의_micOn_onBreak는_저장도_알림도_없다() {
-        String code = roomService.create(owner).inviteCode();
-        long roomId =
-                roomService.join(owner, code, "그룹장", null, null).response().roomId();
+        long roomId = userData.seedRoom(owner);
+        userData.seedParticipation(roomId, owner, true);
         String session = sessions.subscribe(owner, roomId);
         stomp.clear();
 

@@ -21,6 +21,7 @@ import project.study.room.repository.RoomRepository.RoomRow;
 import project.study.room.service.ParticipantRemover;
 import project.study.room.service.ParticipantRemover.Removed;
 import project.study.room.support.RoomProbe;
+import project.study.user.account.UserDataFixture;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -40,6 +41,9 @@ class ParticipantRemoverTest {
     private RoomParticipationRepository participations;
 
     @Autowired
+    private UserDataFixture fixture;
+
+    @Autowired
     private JdbcClient jdbc;
 
     private RoomProbe probe;
@@ -50,8 +54,7 @@ class ParticipantRemoverTest {
     void setUp() {
         probe = new RoomProbe(jdbc);
         userId = probe.insertUser();
-        long roomId = rooms.insertIfCodeFree("1234", userId, NOW, NOW.minusSeconds(600))
-                .orElseThrow();
+        long roomId = fixture.seedRoom(userId);
         room = rooms.lockById(roomId).orElseThrow();
     }
 
