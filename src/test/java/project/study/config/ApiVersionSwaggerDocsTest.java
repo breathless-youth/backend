@@ -34,7 +34,8 @@ class ApiVersionSwaggerDocsTest {
                         v -> assertThat(v).asString().contains("토큰 발급"))
                 // 구 앱 핸들러가 실렸다면 summary가 없다(@Hidden이라 @Operation도 없음)
                 .hasPathSatisfying(
-                        "$.paths['/api/rooms'].post.summary", v -> assertThat(v).isEqualTo("방 생성"))
+                        "$.paths['/api/study-sessions'].post.summary",
+                        v -> assertThat(v).isEqualTo("공부 세션 제출"))
                 .hasPathSatisfying(
                         "$.paths['/api/users/me/profile'].get",
                         v -> assertThat(v).isNotNull());
@@ -56,7 +57,7 @@ class ApiVersionSwaggerDocsTest {
                 .hasStatusOk()
                 .bodyJson()
                 .hasPathSatisfying(
-                        "$.paths['/api/rooms'].post.parameters[?(@.name=='API-Version')].schema.default",
+                        "$.paths['/api/study-sessions'].post.parameters[?(@.name=='API-Version')].schema.default",
                         v -> assertThat(v).asList().containsExactly("2"))
                 .hasPathSatisfying(
                         "$.paths['/api/stats/streak'].get.parameters[?(@.name=='API-Version')].schema.default",

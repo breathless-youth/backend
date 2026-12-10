@@ -2,7 +2,6 @@ package project.study.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,12 +19,12 @@ import project.study.room.repository.TaskLeaseRepository;
 import project.study.room.service.AutoLeave;
 import project.study.room.service.RoomCleanupService;
 import project.study.room.support.RoomProbe;
+import project.study.user.account.UserDataFixture;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class RoomCleanupServiceTest {
 
-    private static final SecureRandom RANDOM = new SecureRandom();
     private static final Profile PROFILE = new Profile("포메", null, null);
 
     @Autowired
@@ -44,6 +43,9 @@ class RoomCleanupServiceTest {
     private TaskLease taskLease;
 
     @Autowired
+    private UserDataFixture fixture;
+
+    @Autowired
     private JdbcClient jdbc;
 
     private RoomProbe probe;
@@ -59,12 +61,9 @@ class RoomCleanupServiceTest {
     }
 
     private long openRoom(Instant createdAt) {
-        for (int i = 0; i < 100; i++) {
-            String code = String.format("%04d", RANDOM.nextInt(10000));
-            var id = rooms.insertIfCodeFree(code, userId, createdAt, createdAt.minusSeconds(600));
-            if (id.isPresent()) return id.get();
-        }
-        throw new IllegalStateException("코드 소진");
+        long roomId = fixture.seedRoom(userId);
+        probe.setCreatedAt(roomId, createdAt);
+        return roomId;
     }
 
     @Test

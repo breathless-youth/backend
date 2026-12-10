@@ -98,6 +98,13 @@ public class RoomProbe {
                 .single();
     }
 
+    public void setCreatedAt(long roomId, Instant createdAt) {
+        jdbc.sql("update rooms set created_at = :at where id = :id")
+                .param("at", Timestamp.from(createdAt))
+                .param("id", roomId)
+                .update();
+    }
+
     public void closeRoomAt(long roomId, Instant closedAt) {
         jdbc.sql("update rooms set closed_at = :at, close_reason = 'LAST_LEFT' where id = :id")
                 .param("at", Timestamp.from(closedAt))

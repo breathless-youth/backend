@@ -23,9 +23,9 @@ import project.study.group.support.GroupRoomProbe.SeatRow;
 import project.study.group.support.RoomSessions;
 import project.study.group.support.StompCapture;
 import project.study.group.support.StompCapture.Sent;
-import project.study.room.service.RoomService;
 import project.study.room.websocket.SessionRegistry;
 import project.study.room.websocket.StompEventListener;
+import project.study.user.account.UserDataFixture;
 
 /**
  * 그룹 쪽 변화가 공부방에 닿는 길 (BY-1124) — 내보내기·나가기·그룹 사라짐({@code memberRemoved})과 그룹장 넘기기({@code ownerChanged}).
@@ -37,6 +37,9 @@ import project.study.room.websocket.StompEventListener;
 class GroupRoomEventsTest {
 
     @Autowired
+    private UserDataFixture userData;
+
+    @Autowired
     private JdbcClient jdbc;
 
     @Autowired
@@ -44,9 +47,6 @@ class GroupRoomEventsTest {
 
     @Autowired
     private GroupRoomService groupRooms;
-
-    @Autowired
-    private RoomService roomService;
 
     @Autowired
     private SessionRegistry registry;
@@ -170,9 +170,8 @@ class GroupRoomEventsTest {
 
         // 열린 방은 있지만 내 자리는 다른 방(초대코드 방)에 있음 — 그 자리는 건드리지 않는다
         groupRooms.join(owner, group);
-        String code = roomService.create(owner).inviteCode();
-        long otherRoom =
-                roomService.join(member, code, "멤버", null, null).response().roomId();
+        long otherRoom = userData.seedRoom(owner);
+        userData.seedParticipation(otherRoom, member, true);
         stomp.clear();
 
         tx.executeWithoutResult(status -> groupRooms.memberRemoved(group, member, true));

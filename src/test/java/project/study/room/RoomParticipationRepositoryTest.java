@@ -21,8 +21,8 @@ import project.study.room.repository.RoomParticipationRepository.Candidate;
 import project.study.room.repository.RoomParticipationRepository.ExpiryWindow;
 import project.study.room.repository.RoomParticipationRepository.Profile;
 import project.study.room.repository.RoomParticipationRepository.Row;
-import project.study.room.repository.RoomRepository;
 import project.study.room.support.RoomProbe;
+import project.study.user.account.UserDataFixture;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -37,7 +37,7 @@ class RoomParticipationRepositoryTest {
     private RoomParticipationRepository participations;
 
     @Autowired
-    private RoomRepository rooms;
+    private UserDataFixture fixture;
 
     @Autowired
     private JdbcClient jdbc;
@@ -50,8 +50,7 @@ class RoomParticipationRepositoryTest {
     void setUp() {
         probe = new RoomProbe(jdbc);
         userId = probe.insertUser();
-        roomId = rooms.insertIfCodeFree("1234", userId, NOW, NOW.minusSeconds(600))
-                .orElseThrow();
+        roomId = fixture.seedRoom(userId);
     }
 
     private long reserve(long user, Instant at) {

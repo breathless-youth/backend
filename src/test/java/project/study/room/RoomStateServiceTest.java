@@ -14,9 +14,9 @@ import project.study.TestcontainersConfiguration;
 import project.study.room.dto.RoomMember;
 import project.study.room.repository.RoomParticipationRepository;
 import project.study.room.repository.RoomParticipationRepository.Profile;
-import project.study.room.repository.RoomRepository;
 import project.study.room.service.RoomStateService;
 import project.study.room.support.RoomProbe;
+import project.study.user.account.UserDataFixture;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -30,10 +30,10 @@ class RoomStateServiceTest {
     private RoomStateService state;
 
     @Autowired
-    private RoomRepository rooms;
+    private RoomParticipationRepository participations;
 
     @Autowired
-    private RoomParticipationRepository participations;
+    private UserDataFixture fixture;
 
     @Autowired
     private JdbcClient jdbc;
@@ -48,7 +48,7 @@ class RoomStateServiceTest {
         probe = new RoomProbe(jdbc);
         me = probe.insertUser();
         peer = probe.insertUser();
-        roomId = rooms.insertIfCodeFree("1234", me, NOW, NOW.minusSeconds(600)).orElseThrow();
+        roomId = fixture.seedRoom(me);
         participations.insertReservation(roomId, me, PROFILE, NOW);
         participations.insertReservation(roomId, peer, PROFILE, NOW);
     }

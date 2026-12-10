@@ -36,6 +36,7 @@ import project.study.group.support.StompCapture;
 import project.study.room.service.AutoLeave;
 import project.study.room.service.RoomCleanupService;
 import project.study.room.service.RoomService;
+import project.study.user.account.UserDataFixture;
 
 /**
  * 그룹 공부방 자리 잡기·나가기 REST (BY-1124) — 멤버만, 그룹마다 열린 방 하나, 다른 방 자동 퇴장, 마지막 사람이 나가면 닫힘, 그룹 홈 책상의
@@ -50,6 +51,9 @@ class GroupRoomApiTest {
 
     @Autowired
     private MockMvcTester mvc;
+
+    @Autowired
+    private UserDataFixture userData;
 
     @Autowired
     private JdbcClient jdbc;
@@ -191,9 +195,8 @@ class GroupRoomApiTest {
 
     @Test
     void 다른_방에_있으면_그_방에서_나오고_옛_방에_MEMBER_LEFT가_나간다() {
-        String code = roomService.create(owner).inviteCode();
-        long oldRoom =
-                roomService.join(member, code, "멤버", null, null).response().roomId();
+        long oldRoom = userData.seedRoom(owner);
+        userData.seedParticipation(oldRoom, member, true);
         confirm(oldRoom, member);
 
         long groupRoom = join(member, group).roomId();
