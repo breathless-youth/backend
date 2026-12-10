@@ -43,7 +43,7 @@
   <li><a href="#outbound">서버 → 클라이언트</a></li>
   <li><a href="#signaling">WebRTC 시그널링</a></li>
   <li><a href="#reconnect">끊김·재접속·유예</a></li>
-  <li><a href="#leave">퇴장과 방 소멸</a></li>
+  <li><a href="#leave">퇴장과 방 닫힘</a></li>
   <li><a href="#fe">FE가 처리해야 할 것</a></li>
   <li><a href="#limits">수치 한눈에</a></li>
   <li><a href="#group-room">그룹 공부방</a></li>
@@ -68,7 +68,7 @@
 });</code></pre>
 
 <h2 id="join">2. 입장 흐름</h2>
-<p>입장은 REST와 STOMP 두 단계다. <code>POST /api/rooms/join</code>은 <strong>자리 예약(30초)</strong>이고, <code>/topic/room/{roomId}</code> 구독이 <strong>입장 확정</strong>이다. 30초 안에 구독하지 않으면 예약은 소멸한다.</p>
+<p>입장은 REST와 STOMP 두 단계다. <code>POST /api/groups/{groupId}/room/join</code>(§11.1)은 <strong>자리 예약(30초)</strong>이고, <code>/topic/room/{roomId}</code> 구독이 <strong>입장 확정</strong>이다. 30초 안에 구독하지 않으면 예약은 소멸한다.</p>
 <p class="meta">다이어그램은 CDN(jsdelivr)에서 Mermaid를 받아 그린다 — 회색 상자만 보이면 네트워크 차단이다.</p>
 <div class="mermaid">
 sequenceDiagram
@@ -77,8 +77,8 @@ sequenceDiagram
     participant API as REST
     participant WS as STOMP
     participant Room as 방 토픽
-    FE->>API: POST /api/rooms/join {inviteCode}
-    API-->>FE: 200 {roomId, graceRejoin, cameraOn, iceServers, iceTtlSeconds} (자리 예약 30초)
+    FE->>API: POST /api/groups/{groupId}/room/join
+    API-->>FE: 200 {roomId, graceRejoin, cameraOn, micOn, onBreak, iceServers, iceTtlSeconds} (자리 예약 30초)
     FE->>WS: CONNECT (Authorization: Bearer)
     WS-->>FE: CONNECTED
     FE->>WS: SUBSCRIBE /user/queue/room
@@ -93,8 +93,8 @@ sequenceDiagram
 <ul>
   <li><code>graceRejoin: true</code>는 같은 방에 내 자리가 아직 살아 있어(끊김 유예 중 등) 재입장한 경우다. 이때 <code>cameraOn</code>은 이전 값이다. 새 입장, 예약만 있고 아직 확정 전인 자리의 재요청, 이미 확정된 멤버가 join을 다시 부른 경우(ICE 자격 갱신 등)는 모두 <code>false</code>·<code>null</code>이다 — <code>false</code>가 자리를 잃었다는 뜻은 아니다.</li>
   <li>이미 다른 방에 있으면 그 방에서 자동 퇴장된다(그 방 토픽에 MEMBER_LEFT). 동시 1룸.</li>
-  <li>join 실패는 REST 응답으로 온다: 400(코드 형식), 404(<code>INVITE_CODE_NOT_FOUND</code> / <code>ROOM_CLOSED</code> / <code>USER_NOT_FOUND</code> — 본문 <code>code</code>로 구분), 409(정원 6명 초과).</li>
-  <li>방 생성은 <code>POST /api/rooms</code> → 201 <code>{roomId, inviteCode, emptyTtlSeconds}</code>. 생성자도 join으로만 입장한다.</li>
+  <li>join 실패는 REST 응답으로 온다: 403(<code>NOT_GROUP_MEMBER</code>), 404(<code>GROUP_NOT_FOUND</code>), 409(정원 6명 초과). 본문 <code>code</code>로 구분한다.</li>
+  <li>방을 따로 만드는 API는 없다. 그룹 공부방은 처음 누군가 자리를 잡을 때 열린다(§11.1).</li>
 </ul>
 
 <h2 id="destinations">3. 목적지</h2>
@@ -227,15 +227,15 @@ sequenceDiagram
     FE--xS: 소켓 끊김 (앱 백그라운드·네트워크·배포)
     Note over S: 자리 유지 30초, members[].disconnected = true
     alt 30초 안에 재접속
-        FE->>S: POST /api/rooms/join {inviteCode}
-        S-->>FE: 200 {graceRejoin: true, cameraOn: 이전 값, iceServers}
+        FE->>S: POST /api/groups/{groupId}/room/join
+        S-->>FE: 200 {graceRejoin: true, cameraOn·micOn·onBreak: 이전 값, iceServers}
         FE->>S: CONNECT → SUBSCRIBE /user/queue/room → SUBSCRIBE /topic/room/{roomId}
         S-->>FE: SNAPSHOT
         S-->>Room: MEMBER_JOINED {member} (다른 멤버는 upsert)
         Note over FE: WebRTC 피어 연결을 다시 맺는다 (§6)
     else 30초 초과
         S-->>Room: MEMBER_LEFT {userId}
-        Note over FE: 이후 join은 새 입장(graceRejoin: false). 방이 이미 닫혔으면 404 ROOM_CLOSED
+        Note over FE: 이후 join은 새 입장(graceRejoin: false). 방이 이미 닫혔으면 새 방이 열린다
     end
 </div>
 <ul>
@@ -245,17 +245,17 @@ sequenceDiagram
   <li>다른 멤버 입장에서는: 상대의 피어 연결이 끊긴 뒤 SNAPSHOT을 재요청하면 <code>disconnected</code>를 볼 수 있고, MEMBER_LEFT가 오면 피어를 정리한다.</li>
 </ul>
 
-<h2 id="leave">8. 퇴장과 방 소멸</h2>
+<h2 id="leave">8. 퇴장과 방 닫힘</h2>
 <div class="mermaid">
 sequenceDiagram
     autonumber
     participant FE
     participant API as REST
     participant Room as 방 토픽
-    FE->>API: POST /api/rooms/{roomId}/leave
+    FE->>API: POST /api/groups/{groupId}/room/leave
     API-->>FE: 204
     API-->>Room: MEMBER_LEFT {userId} (남은 멤버가 있을 때만)
-    Note over API: 마지막 1명이 나가면 방·초대코드 소멸. 그 코드로 join하면 10분간 404 ROOM_CLOSED, 이후 INVITE_CODE_NOT_FOUND
+    Note over API: 마지막 1명이 나가면 방이 닫힌다. 다음 join 때 새 방이 열린다
     FE->>FE: 소켓 DISCONNECT
 </div>
 <ul>
@@ -285,7 +285,6 @@ sequenceDiagram
   <tr><td>자리 예약</td><td>30초</td><td>join 후 토픽 구독까지</td></tr>
   <tr><td>끊김 유예</td><td>30초</td><td>소켓 끊김 후 자동 퇴장까지</td></tr>
   <tr><td>빈 방 소멸</td><td>3600초</td><td>생성 후 무입장</td></tr>
-  <tr><td>소멸한 코드의 ROOM_CLOSED 안내</td><td>600초</td><td>이후 INVITE_CODE_NOT_FOUND</td></tr>
   <tr><td>ICE 자격 TTL</td><td>join 응답 <code>iceTtlSeconds</code></td><td>환경마다 다르다</td></tr>
 </table>
 
@@ -399,6 +398,7 @@ sequenceDiagram
   <tr><td>2026-11-15</td><td>BY-1289</td><td>멤버 객체 <code>mascot.accessories[]</code>의 <code>slot</code>이 7종(<code>HEAD</code>·<code>FACE</code>·<code>BODY</code>·<code>WINGS</code>·<code>HELD</code>·<code>UNDERFOOT</code>·<code>EFFECT</code>)으로 늘고, <code>item</code>에 <code>backImageUrl</code>(string | null, 마스코트 뒤에 그리는 조각)이 더해진다</td></tr>
   <tr><td>2026-11-16</td><td>BY-1293</td><td>멤버 객체 <code>mascot.accessories[]</code>의 <code>slot</code>에 <code>SET</code>(캐릭터의 한 벌 옷, 낱개 7칸과 함께 오지 않는다)이 더해지고, <code>item</code>에 <code>effectImageUrl</code>(string | null), <code>effectPieces</code>(조각별 <code>x</code>·<code>y</code>·<code>width</code>·<code>height</code> 비율과 <code>motion</code>의 목록 | null), <code>effectType</code>(string | null)이 더해진다</td></tr>
   <tr><td>2026-11-18</td><td>BY-1315</td><td>멤버 객체 <code>mascot.accessories[].item.effectPieces[]</code>에 띠 그림 필드 <code>spriteUrl</code>(string | null), <code>spriteFrames</code>(integer | null), <code>spriteDurationMs</code>(integer | null)가 더해진다. 셋이 다 있으면 <code>motion</code> 대신 띠 그림을 넘겨 그린다</td></tr>
+  <tr><td>2026-12-11</td><td>BY-1420</td><td>초대코드 방 HTTP API(<code>POST /api/rooms</code>·<code>/api/rooms/join</code>·<code>/api/rooms/{roomId}/leave</code>)와 에러 코드 <code>ROOM_CLOSED</code>를 삭제했다. HTTP 입구는 그룹 공부방(§11.1)뿐이고 §2·§7·§8의 예시도 그쪽으로 바꾸고, §10에서 ROOM_CLOSED 안내 600초 행을 뺐다. STOMP 목적지·메시지 모양은 그대로다</td></tr>
 </table>
 
 </main>

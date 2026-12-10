@@ -32,7 +32,7 @@ ADR-0019(BY-526)로 모든 보호 API가 `Authorization: Bearer` + `@Authenticat
      2026-09-22 갱신으로 다른 새 경로와 같이 기본버전 1에 둔다.
    - userId 누락은 `@NotNull`로 400이다(v1.2.1은 500/404였음). 구 앱은 항상 보내므로 영향 없다.
 3. **시큐리티는 "전부 permitAll"이 아니라 헤더 기반 매처다.** `LegacyApiRequestMatcher`가
-   "구 앱이 쓰는 (메서드, 경로) 14개" AND "헤더 없음/1"일 때만 permitAll이고 나머지는 ADR-0019
+   "구 앱이 쓰는 (메서드, 경로) 11개"(처음엔 14개, 2026-12-11 갱신 참고) AND "헤더 없음/1"일 때만 permitAll이고 나머지는 ADR-0019
    그대로 `authenticated`. 그래서 `API-Version: 2` 요청은 토큰이 없거나 만료면 계속 401이라 FE의
    refresh 로직이 보존되고, 새로 추가되는 엔드포인트는 기본으로 보호된다. 프로필 경로는 숫자
    userId만 연다 — `/{userId}/profile`을 문자열까지 열면 `/me/profile`이 헤더 없이 뚫린다.
@@ -59,9 +59,9 @@ ADR-0019(BY-526)로 모든 보호 API가 `Authorization: Bearer` + `@Authenticat
 | 0 | `POST /api/users` | — (응답 `{userId, isNew}`) | `{isNew, accessToken, refreshToken}` — userId는 토큰 `sub` (BY-715) |
 | 1 | `GET /api/users/{userId}/profile` | path | `GET /api/users/me/profile` |
 | 2 | `PATCH /api/users/{userId}/profile` | path | `PATCH /api/users/me/profile` |
-| 3 | `POST /api/rooms` | body `{userId}` | 본문 없음 |
-| 4 | `POST /api/rooms/join` | body `{userId, inviteCode}` | `{inviteCode}` |
-| 5 | `POST /api/rooms/{roomId}/leave` | `?userId=` | 파라미터 없음 |
+| 3 | ~~`POST /api/rooms`~~ | body `{userId}` | 토큰 계약까지 삭제(2026-12-11 갱신) |
+| 4 | ~~`POST /api/rooms/join`~~ | body `{userId, inviteCode}` | 토큰 계약까지 삭제(2026-12-11 갱신) |
+| 5 | ~~`POST /api/rooms/{roomId}/leave`~~ | `?userId=` | 토큰 계약까지 삭제(2026-12-11 갱신) |
 | 6 | `POST /api/study-sessions` | body `userId` + 기존 필드 | userId 없는 body |
 | 7 | `GET /api/study-sessions/{id}` | `?userId=` | 없음 |
 | 8 | `PUT /api/study-sessions/active` | body `userId` + 기존 필드 | userId 없는 body |
@@ -89,15 +89,16 @@ ADR-0019(BY-526)로 모든 보호 API가 `Authorization: Bearer` + `@Authenticat
   매핑 버전에서 읽는다.
   테스트 헬퍼 `AuthTestSupport.asUser`는 `API-Version: 2`를 함께 싣는다 — 기본버전 경로 테스트는
   헤더를 직접 1로 지정한다.
-- 검증: `LegacyApiSecurityTest`(14경로 × 헤더 없음/1/2), `Legacy{User,Room,StudySession,RtcStat}ApiTest`,
+- 검증: `LegacyApiSecurityTest`(11경로 × 헤더 없음/1/2), `Legacy{User,StudySession,RtcStat}ApiTest`,
   `ApiVersionApiTest`, `UserIdChannelInterceptorTest`(STOMP 폴백), `RequestLoggingIntegrationTest`(MDC).
 
 ## contract 시 삭제 목록 (후속 티켓)
-- `Legacy{User,Room,StudySession,StudySessionStats,RtcStat}Controller` 5개,
-  `Legacy{UserRegisterResponse,RoomCreateRequest,RoomJoinRequest,StudySessionCreateRequest,ActiveSessionSnapshotRequest,RtcStatRequest}` 6개
+- `Legacy{User,StudySession,StudySessionStats,RtcStat}Controller` 4개,
+  `Legacy{UserRegisterResponse,StudySessionCreateRequest,ActiveSessionSnapshotRequest,RtcStatRequest}` 4개
+  (방 쪽 `LegacyRoomController`와 `Legacy{RoomCreateRequest,RoomJoinRequest}`는 2026-12-11에 먼저 삭제했다)
 - `LegacyApiRequestMatcher` + `SecurityConfig`의 `.requestMatchers(new LegacyApiRequestMatcher()).permitAll()`
 - `WebSocketConfig.LegacyUserIdHandshakeInterceptor` + `authenticate`의 폴백 분기(`legacyPrincipal`)
-- `Legacy*ApiTest` 4개, `LegacyApiSecurityTest`, `UserIdChannelInterceptorTest`의 폴백 케이스,
+- `Legacy*ApiTest` 3개, `LegacyApiSecurityTest`, `UserIdChannelInterceptorTest`의 폴백 케이스,
   `websocket.html` §1 "구 앱 호환" 행, ADR-0019 취소선 정리
 - 유지: `version = "2"` 속성(ADR-0015 모델), `apiVersion` MDC(관측 가치), `TypeMismatchException` 400
 
@@ -115,3 +116,10 @@ ADR-0019(BY-526)로 모든 보호 API가 `Authorization: Bearer` + `@Authenticat
   - HTTP 본문 크기 상한(스트리밍 단계)과 `events` 원소 수 상한 — 익명 경로가 열려 있는 동안 더 노출됨
   - STOMP 연결당 구독 수·인바운드 프레임 속도 상한 — `/user/queue/room` 구독은 방 소속 확인 없이 허용됨
   - ALB·컨테이너를 거친 중복 `API-Version` 헤더 해석은 미검증(첫 값을 쓰는 것이 Spring의 동작)
+
+## 갱신 (2026-12-11): 방 경로 3개는 방 API와 함께 먼저 삭제했다 (BY-1420)
+
+초대코드 방 HTTP API를 통째로 삭제하면서(ADR-0040 2026-12-11 갱신) 구 앱 표면의 3~5번 `/api/rooms` 경로도 contract를 기다리지 않고
+같이 삭제했다. 토큰 계약 쪽 핸들러가 없어져 구 앱 어댑터가 위임할 곳이 없기 때문이다. 그래서 `LegacyApiRequestMatcher`의 경로는
+14개에서 11개가 됐고, `LegacyApiSecurityTest`와 `LegacyGuestGuardApiTest`에서 방 경로 케이스를, `LegacyRoomApiTest`를 삭제했다.
+위 표와 삭제 목록은 이 기준으로 고쳤다. 남은 경로의 contract는 계획대로 강제 업데이트 뒤 후속 티켓에서 한다.
