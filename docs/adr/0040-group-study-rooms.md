@@ -150,3 +150,18 @@ FE는 Swagger가 나와야 타입을 만들 수 있어서 계약(REST·STOMP·�
 진행 중 draft는 출처와 상관없이 상태·순공·마지막 공부에 들어간다.
 공개 그룹 목록의 정렬만 `MEASURED` 순공 합계로 한다. 카드의 합계가 큰 그룹이 목록에서 뒤에 올 수 있다.
 위 본문 결정 2의 "측정 세션(`MEASURED`)만"과 결정 10의 "`MEASURED` 세션의 `ended_at`"은 당시 기준이다.
+
+## 갱신 (2026-12-11): 초대코드 방 HTTP API를 삭제했다 (BY-1420)
+
+초대코드 방 HTTP API(`POST /api/rooms`, `POST /api/rooms/join`, `POST /api/rooms/{roomId}/leave`)와 에러 코드 `ROOM_CLOSED`를 삭제했다.
+결과의 "지금 초대코드 방 API는 지우지 않는다"는 당시 결정이다. 삭제하기 전에 두 가지를 확인했다.
+
+- 운영 Remote Config의 `min_supported_version`이 26.45.2다. 그룹 공부방이 처음 들어간 앱 26.45.1보다 높아, 초대코드 방만
+  아는 앱은 강제 업데이트에 막혀 열리지 않는다.
+- 운영 로그 2026-11-09~2026-12-09에서 `POST /api/rooms`는 2026-11-30에 1건, join·leave는 0건이었다. 그 1건은 웹 브라우저 경로에서
+  왔고, 그 경로는 FE가 먼저 삭제했다.
+
+이제 HTTP로 방에 들어오는 길은 그룹 공부방뿐이다. 맥락 마지막 제약의 초대코드 방 부분과 결과의 "초대코드 방과 옛 앱의 동작은
+바뀌지 않는다"는 HTTP API에 한해 이 갱신으로 바뀐다. 공유 코드는 이미 있는 초대코드 방 행 때문에 분기를 그대로 둔다.
+자리 상태 갱신의 `group_id IS NULL` 분기, 멤버 조회의 그룹 필드 CASE, STOMP의 `PeerBlocks.isGroupRoom`이 그렇다. 이 분기는
+`rooms.invite_code`를 정리하는 후속 작업에서 함께 걷어낸다.
