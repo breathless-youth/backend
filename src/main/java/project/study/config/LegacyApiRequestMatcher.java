@@ -22,9 +22,6 @@ final class LegacyApiRequestMatcher implements RequestMatcher {
     private static final RequestMatcher LEGACY_PATHS = new OrRequestMatcher(List.of(
             path(HttpMethod.GET, "/api/users/{userId:\\d+}/profile"),
             path(HttpMethod.PATCH, "/api/users/{userId:\\d+}/profile"),
-            path(HttpMethod.POST, "/api/rooms"),
-            path(HttpMethod.POST, "/api/rooms/join"),
-            path(HttpMethod.POST, "/api/rooms/{roomId:\\d+}/leave"),
             path(HttpMethod.POST, "/api/study-sessions"),
             path(HttpMethod.GET, "/api/study-sessions/{id:\\d+}"),
             path(HttpMethod.PUT, "/api/study-sessions/active"),

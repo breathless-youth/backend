@@ -62,11 +62,11 @@ class GlobalExceptionHandlerTest {
     /** 상태코드만으로 갈라지지 않는 404를 클라이언트가 구분할 수 있어야 한다 (BY-436) */
     @Test
     void 예외가_지정한_에러_코드를_그대로_내려준다() {
-        assertThat(mvc.get().uri("/test/room-closed").exchange())
+        assertThat(mvc.get().uri("/test/invite-code-not-found").exchange())
                 .hasStatus(HttpStatus.NOT_FOUND)
                 .bodyJson()
-                .hasPathSatisfying("$.code", code -> assertThat(code).isEqualTo("ROOM_CLOSED"))
-                .hasPathSatisfying("$.message", message -> assertThat(message).isEqualTo("방이 종료되었어요"));
+                .hasPathSatisfying("$.code", code -> assertThat(code).isEqualTo("INVITE_CODE_NOT_FOUND"))
+                .hasPathSatisfying("$.message", message -> assertThat(message).isEqualTo("없거나 막힌 초대코드예요"));
     }
 
     @Test
@@ -204,9 +204,9 @@ class GlobalExceptionHandlerTest {
             throw new NotFoundException("없는 사용자입니다");
         }
 
-        @GetMapping("/test/room-closed")
-        void roomClosed() {
-            throw new NotFoundException(ErrorCode.ROOM_CLOSED, "방이 종료되었어요");
+        @GetMapping("/test/invite-code-not-found")
+        void inviteCodeNotFound() {
+            throw new NotFoundException(ErrorCode.INVITE_CODE_NOT_FOUND, "없거나 막힌 초대코드예요");
         }
 
         @GetMapping("/test/bad-request")

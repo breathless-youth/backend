@@ -34,14 +34,11 @@ class LegacyApiSecurityTest {
     @Autowired
     private MockMvcTester mvc;
 
-    /** 구 앱이 호출하는 보호 경로 14개 — v1.2.1 계약 그대로. */
+    /** 구 앱이 호출하는 보호 경로 11개 — v1.2.1 계약 그대로. */
     static Stream<Arguments> legacyProtectedCalls() {
         return Stream.of(
                 Arguments.of(HttpMethod.GET, "/api/users/1/profile"),
                 Arguments.of(HttpMethod.PATCH, "/api/users/1/profile"),
-                Arguments.of(HttpMethod.POST, "/api/rooms"),
-                Arguments.of(HttpMethod.POST, "/api/rooms/join"),
-                Arguments.of(HttpMethod.POST, "/api/rooms/1/leave"),
                 Arguments.of(HttpMethod.POST, "/api/study-sessions"),
                 Arguments.of(HttpMethod.GET, "/api/study-sessions/1"),
                 Arguments.of(HttpMethod.PUT, "/api/study-sessions/active"),

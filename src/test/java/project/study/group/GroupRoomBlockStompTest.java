@@ -38,6 +38,7 @@ import project.study.room.service.RoomService;
 import project.study.room.websocket.RoomStompHandler;
 import project.study.room.websocket.SessionRegistry;
 import project.study.room.websocket.StompEventListener;
+import project.study.user.account.UserDataFixture;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -54,6 +55,9 @@ class GroupRoomBlockStompTest {
 
     @Autowired
     private MockMvcTester mvc;
+
+    @Autowired
+    private UserDataFixture userData;
 
     @Autowired
     private JdbcClient jdbc;
@@ -223,10 +227,9 @@ class GroupRoomBlockStompTest {
     @Test
     void 초대코드_방은_차단_사이여도_SIGNAL이_오가고_PEER_BLOCKED가_없다() {
         blocks.insertBlock(owner, member, NOW);
-        String code = roomService.create(owner).inviteCode();
-        long roomId =
-                roomService.join(owner, code, "그룹장", null, null).response().roomId();
-        roomService.join(member, code, "멤버", null, null);
+        long roomId = userData.seedRoom(owner);
+        userData.seedParticipation(roomId, owner, true);
+        userData.seedParticipation(roomId, member, true);
         String ownerSession = sessions.subscribe(owner, roomId);
         String memberSession = sessions.subscribe(member, roomId);
         handler.handleSnapshotRequest(roomId, principal(member), accessor(memberSession));

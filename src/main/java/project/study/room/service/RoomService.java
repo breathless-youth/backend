@@ -1,6 +1,5 @@
 package project.study.room.service;
 
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -13,14 +12,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
-import project.study.common.exception.BadRequestException;
 import project.study.common.exception.ConflictException;
-import project.study.common.exception.ErrorCode;
-import project.study.common.exception.NotFoundException;
 import project.study.group.dto.GroupRoomJoinResponse;
-import project.study.room.dto.RoomCreateResponse;
-import project.study.room.dto.RoomJoinResponse;
 import project.study.room.dto.RoomMember;
 import project.study.room.entity.LeaveReason;
 import project.study.room.repository.GroupSeatRepository;
@@ -34,13 +27,13 @@ import project.study.room.repository.RoomRepository.RoomRow;
 /**
  * 룸 멤버십 (스펙 §2.1~§2.6). 진실 원천은 DB다.
  *
- * <p>락 순서: 유저 advisory → 방 행(id 오름차순) → 참가자 행 → 코드 advisory(닫을 때만). 락을 잡기 전에 읽은
- * 값은 판단에 쓰지 않는다 — 방 락을 잡은 뒤 참가자 행을 다시 잠가 읽고 그 값으로 분기한다. 이것이 옛 전역
+ * <p>락 순서: 유저 advisory → 방 행(id 오름차순) → 참가자 행 → 코드 advisory(초대코드 방을 닫을 때만). 락을 잡기 전에
+ * 읽은 값은 판단에 쓰지 않는다 — 방 락을 잡은 뒤 참가자 행을 다시 잠가 읽고 그 값으로 분기한다. 이것이 옛 전역
  * synchronized 락이 주던 "읽기와 쓰기 사이에 아무도 끼어들지 않음"을 대신한다. 모든 갱신은 건수를 확인한다.
  *
- * <p>그룹 공부방(BY-1124)도 같은 예약·유예 복귀·방 전환을 쓰고, 방을 코드 대신 그룹으로 찾는다. 그룹 쪽 락 순서(① 그룹 행 → ② 그룹 사용자
- * advisory → ③ 위의 유저 advisory → ④ 방 행 → ⑤ 참가자 행)에서 이 클래스는 ③ 이후만 잡는다 — 그룹 행을 쥔 호출자 안에서 불려도 거꾸로 잡지
- * 않는다.
+ * <p>새로 들어오는 길은 그룹 공부방뿐이다. 예약·유예 복귀·방 전환은 그룹으로 찾은 방에 적용하고, 나가기·확정·끊김은 남아 있는
+ * 초대코드 방 행에도 그대로 쓴다. 그룹 쪽 락 순서(① 그룹 행 → ② 그룹 사용자 advisory → ③ 위의 유저 advisory → ④ 방 행 → ⑤ 참가자 행)에서
+ * 이 클래스는 ③ 이후만 잡는다 — 그룹 행을 쥔 호출자 안에서 불려도 거꾸로 잡지 않는다.
  */
 @Service
 @RequiredArgsConstructor
@@ -48,18 +41,12 @@ import project.study.room.repository.RoomRepository.RoomRow;
 public class RoomService {
 
     public static final int MAX_PARTICIPANTS = 6;
-    public static final int EMPTY_ROOM_TTL_SECONDS = RoomCleanupService.EMPTY_ROOM_TTL_SECONDS;
-    public static final int CLOSED_CODE_TTL_SECONDS = 600;
-    private static final int INVITE_CODE_MAX_ATTEMPTS = 100;
-    private static final SecureRandom RANDOM = new SecureRandom();
-
-    public record JoinResult(RoomJoinResponse response, AutoLeave autoLeave) {}
 
     public record LeaveResult(boolean removed, boolean roomStillOpen) {
         public static final LeaveResult NONE = new LeaveResult(false, false);
     }
 
-    /** 그룹 공부방 자리 예약 결과 — autoLeave는 {@link JoinResult}와 같다 (BY-1124). */
+    /** 그룹 공부방 자리 예약 결과. autoLeave는 방을 옮기며 나온 옛 방이고, 호출자가 그 방에 MEMBER_LEFT를 보낸다. */
     public record GroupRoomJoin(GroupRoomJoinResponse response, AutoLeave autoLeave) {}
 
     /**
@@ -81,55 +68,15 @@ public class RoomService {
     private final ParticipantRemover remover;
     private final RoomMemberMascots mascots;
     private final TurnCredentialIssuer turnCredentials;
-    private final TransactionTemplate tx;
     private final Clock clock;
 
-    // 생성만으로는 입장 상태가 아니다 — 생성자도 join으로만 입장한다. 시도마다 짧은 트랜잭션(코드 락 + INSERT 한 문장)
-    public RoomCreateResponse create(Long userId) {
-        Instant now = clock.instant();
-        Instant tombstoneCutoff = now.minusSeconds(CLOSED_CODE_TTL_SECONDS);
-        for (int attempt = 0; attempt < INVITE_CODE_MAX_ATTEMPTS; attempt++) {
-            String code = String.format("%04d", RANDOM.nextInt(10000));
-            Optional<Long> roomId = tx.execute(status -> rooms.insertIfCodeFree(code, userId, now, tombstoneCutoff));
-            if (roomId != null && roomId.isPresent()) {
-                return new RoomCreateResponse(roomId.get(), code, EMPTY_ROOM_TTL_SECONDS);
-            }
-        }
-        throw new ConflictException("사용 가능한 초대코드가 없습니다");
-    }
-
-    // 자리 예약만 하고 30초 안에 STOMP 구독으로 확정한다 (스펙 §2.2)
-    @Transactional
-    public JoinResult join(Long userId, String inviteCode, String nickname, String goal, String category) {
-        if (inviteCode == null || !inviteCode.matches("\\d{4}")) {
-            throw new BadRequestException("초대코드는 숫자 4자리여야 합니다");
-        }
-        Instant now = clock.instant();
-        Profile profile = new Profile(nickname, goal, category);
-
-        rooms.lockUser(userId);
-        RoomRow target = findJoinableRoom(inviteCode, now);
-        Optional<Long> currentRoomId = participations.findLiveRoomIdOfUser(userId);
-        Map<Long, RoomRow> locked = lockRooms(target.id(), currentRoomId);
-        RoomRow lockedTarget = locked.get(target.id());
-        if (lockedTarget == null || !lockedTarget.isOpen()) {
-            throw new NotFoundException(ErrorCode.ROOM_CLOSED, "방이 종료되었어요"); // 조회와 락 사이에 닫힘
-        }
-
-        Seat seat = seat(lockedTarget, locked, userId, profile, now);
-        Row grace = seat.graceRow();
-        return new JoinResult(
-                response(seat.roomId(), grace != null, grace == null ? null : grace.cameraOn(), userId),
-                seat.autoLeave());
-    }
-
     /**
-     * 그룹 공부방 자리 예약 (BY-1124). 초대코드 join과 같은 예약·유예 복귀·방 전환이고, 열린 방이 없으면 연다. 호출자가 그룹 행 {@code FOR
-     * SHARE}·멤버 확인을 하고 같은 트랜잭션으로 부른다. 유예 복귀면 카메라·마이크·휴식을 이어 주고, 새 자리는 마이크·휴식이 꺼진 채(DB 기본값)
-     * 시작한다.
+     * 그룹 공부방 자리 예약. 30초 안에 STOMP 구독으로 확정하는 예약이고, 유예 복귀·방 전환도 여기서 처리하며, 열린 방이 없으면
+     * 연다. 호출자가 그룹 행 {@code FOR SHARE}·멤버 확인을 하고 같은 트랜잭션으로 부른다. 유예 복귀면 카메라·마이크·휴식을 이어 주고, 새
+     * 자리는 마이크·휴식이 꺼진 채(DB 기본값) 시작한다.
      *
-     * <p>찾은 방이 잠그기 전에 마지막 사람이 나가 닫혔으면 {@link GroupRoomClosedException}을 던진다 — 초대코드 방은 이때 ROOM_CLOSED지만 그룹
-     * 공부방은 언제든 새로 열 수 있어, 호출자가 트랜잭션을 새로 열어 다시 부른다. 방을 열 때(넣기)는 아직 어떤 방 행도 쥐고 있지 않다.
+     * <p>찾은 방이 잠그기 전에 마지막 사람이 나가 닫혔으면 {@link GroupRoomClosedException}을 던진다 — 그룹 공부방은 언제든
+     * 새로 열 수 있어, 호출자가 트랜잭션을 새로 열어 다시 부른다. 방을 열 때(넣기)는 아직 어떤 방 행도 쥐고 있지 않다.
      */
     @Transactional
     public GroupRoomJoin joinGroupRoom(long userId, long groupId, String nickname, String goal, String category) {
@@ -175,18 +122,6 @@ public class RoomService {
         return takeSeat(target, current, locked, userId, profile, now);
     }
 
-    private RoomRow findJoinableRoom(String inviteCode, Instant now) {
-        RoomRow room = rooms.findLatestByCode(inviteCode)
-                .orElseThrow(() -> new NotFoundException(ErrorCode.INVITE_CODE_NOT_FOUND, "코드를 다시 확인해 주세요"));
-        if (room.isOpen()) {
-            return room;
-        }
-        if (room.closedAt().plusSeconds(CLOSED_CODE_TTL_SECONDS).isAfter(now)) {
-            throw new NotFoundException(ErrorCode.ROOM_CLOSED, "방이 종료되었어요");
-        }
-        throw new NotFoundException(ErrorCode.INVITE_CODE_NOT_FOUND, "코드를 다시 확인해 주세요");
-    }
-
     private Map<Long, RoomRow> lockRooms(Long targetId, Optional<Long> currentRoomId) {
         List<Long> ids = Stream.concat(Stream.of(targetId), currentRoomId.stream())
                 .distinct()
@@ -227,11 +162,6 @@ public class RoomService {
         participations.insertReservation(target.id(), userId, profile, now);
         log.debug("신규 입장 예약: roomId={}, userId={}, autoLeave={}", target.id(), userId, autoLeave);
         return new Seat(target.id(), null, autoLeave);
-    }
-
-    private RoomJoinResponse response(Long roomId, boolean graceRejoin, Boolean cameraOn, Long userId) {
-        return new RoomJoinResponse(
-                roomId, graceRejoin, cameraOn, turnCredentials.forUser(userId), turnCredentials.ttlSeconds());
     }
 
     @Transactional

@@ -8,7 +8,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import project.study.room.dto.RoomJoinResponse;
+import project.study.room.dto.IceServer;
 
 /**
  * coturn 발급. username = "만료초:userId", credential = HMAC-SHA1(secret,username)..
@@ -33,13 +33,13 @@ class TurnCredentialIssuer {
         return ttlSeconds;
     }
 
-    List<RoomJoinResponse.IceServer> forUser(Long userId) {
+    List<IceServer> forUser(Long userId) {
         if (urls == null || urls.isEmpty() || urls.getFirst().isBlank()) {
             return List.of();
         }
         long expiry = Instant.now().getEpochSecond() + ttlSeconds;
         String username = expiry + ":" + userId;
-        return List.of(new RoomJoinResponse.IceServer(urls, username, hmacSha1(secret, username)));
+        return List.of(new IceServer(urls, username, hmacSha1(secret, username)));
     }
 
     private static String hmacSha1(String secret, String data) {

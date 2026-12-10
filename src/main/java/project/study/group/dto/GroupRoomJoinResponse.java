@@ -2,9 +2,9 @@ package project.study.group.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
-import project.study.room.dto.RoomJoinResponse.IceServer;
+import project.study.room.dto.IceServer;
 
-/** 그룹 공부방 자리 잡기 응답 — 초대코드 방의 {@code RoomJoinResponse}와 같은 30초 예약이고, 마이크·휴식 값이 더해졌다. */
+/** 그룹 공부방 자리 잡기 응답. 30초 안에 STOMP 구독으로 확정해야 하는 예약이고, 유예 복귀면 마이크·휴식 값도 이어 준다. */
 public record GroupRoomJoinResponse(
         @Schema(
                 description = "공부방 roomId — `/topic/room/{roomId}`를 구독하고 `/app/room/{roomId}/...`로 보낸다",
