@@ -57,7 +57,7 @@ public class FirstSessionPushExperiment {
                     "How about just 5 minutes? 👀",
                     "Getting started is the hardest part. Try the timer before today ends."));
 
-    // 집단 배정용 — 예측 가능한 배정이 실험을 기울이지 않게 RoomService 초대 코드와 같은 생성기를 쓴다
+    // 집단 배정용 — 예측 가능한 배정이 실험을 기울이지 않게 SecureRandom을 쓴다
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final PushExperimentQueries queries;

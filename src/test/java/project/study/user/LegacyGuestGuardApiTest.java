@@ -126,28 +126,6 @@ class LegacyGuestGuardApiTest {
     }
 
     @Test
-    void 방_만들기와_입장과_나가기는_소셜_userId면_404다() {
-        assertUserNotFound(post("/api/rooms", "{\"userId\": " + social + "}"));
-        MvcTestResult created = post("/api/rooms", "{\"userId\": " + guest + "}");
-        assertThat(created).hasStatus(HttpStatus.CREATED);
-        String inviteCode = objectMapper
-                .readTree(created.getResponse().getContentAsByteArray())
-                .get("inviteCode")
-                .asString();
-        long roomId = objectMapper
-                .readTree(created.getResponse().getContentAsByteArray())
-                .get("roomId")
-                .asLong();
-
-        assertUserNotFound(
-                post("/api/rooms/join", "{\"userId\": " + social + ", \"inviteCode\": \"" + inviteCode + "\"}"));
-        assertUserNotFound(mvc.post()
-                .uri("/api/rooms/" + roomId + "/leave")
-                .param("userId", String.valueOf(social))
-                .exchange());
-    }
-
-    @Test
     void RTC_통계는_소셜_userId면_404이고_행이_생기지_않는다() {
         String connectionId = "legacy-guard-" + UUID.randomUUID();
         String body = """

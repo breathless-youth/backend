@@ -45,6 +45,7 @@ import project.study.room.service.RoomService;
 import project.study.room.websocket.RoomStompHandler;
 import project.study.room.websocket.SessionRegistry;
 import project.study.room.websocket.StompEventListener;
+import project.study.user.account.UserDataFixture;
 
 /** 그룹 공부방의 실제 공부 시작부터 푸시 발송까지 검증한다 (BY-1382). */
 @SpringBootTest
@@ -55,6 +56,9 @@ class GroupStartAlertsTest {
 
     @Autowired
     private GroupStartAlerts alerts;
+
+    @Autowired
+    private UserDataFixture userData;
 
     @Autowired
     private JdbcClient jdbc;
@@ -337,8 +341,8 @@ class GroupStartAlertsTest {
     @Test
     void 그룹_멤버가_초대코드_방에서_공부하면_보내지_않는다() {
         long receiver = member(group);
-        String code = rooms.create(starter).inviteCode();
-        long roomId = rooms.join(starter, code, "공부왕", null, null).response().roomId();
+        long roomId = userData.seedRoom(starter);
+        userData.seedParticipation(roomId, starter, true);
         try {
             String session = sessions.subscribe(starter, roomId);
             camera(new ConnectionInRoom(roomId, starter, session), true);
